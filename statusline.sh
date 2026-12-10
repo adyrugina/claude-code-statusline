@@ -10,6 +10,7 @@ input=$(cat)
 # default terminal background. The spaces around the text while the
 # background colour is active are the padding.
 # Colours are SGR parameter strings: "2;R;G;B" (truecolor) or "5;N" (256).
+# Truecolor is safe here — Warp sets COLORTERM=truecolor.
 PILL_BG="2;66;70;90"   # #42465a — terminal bg (#3a3d4d) lifted half a step, hue kept
 PILL_TEXT="5;250"      # light grey text inside pills
 WARN_BG="5;208"        # orange background
