@@ -11,6 +11,9 @@ $CapL = [char]0xE0B6       # Powerline left half-circle cap
 $CapR = [char]0xE0B4       # Powerline right half-circle cap
 $Dot = [char]0xB7          # middle dot separator
 $Hourglass = [char]0x23F3  # hourglass-with-flowing-sand emoji
+# Calendar emoji sits outside the BMP, so a single [char] can't hold it
+$Calendar = [char]::ConvertFromUtf32(0x1F4C5)
+$Recycle = "$([char]0x267B)$([char]0xFE0F)"  # recycling emoji + emoji presentation
 
 # -- Pill styling ------------------------------------------------------
 # A pill = rounded left cap + background-coloured text + rounded right
@@ -103,8 +106,7 @@ if ($null -ne $rpct) {
     } elseif ($rpct -ge 50) {
         $rate_bg = $WARN_BG; $rate_fg = $WARN_FG
     }
-    # No space after the hourglass - its double-width cell is the gap
-    $rate_str = "${Hourglass}${rpct}%"
+    $rate_str = "$Hourglass ${rpct}%"
     $resets = Num $data.rate_limits.five_hour.resets_at
     if ($null -ne $resets) {
         $rem = [long]$resets - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -120,6 +122,63 @@ if ($null -ne $rpct) {
     }
 }
 
+# Weekly rate limit pill: calendar + 7-day usage + time until reset
+$week_str = ''
+$week_bg = $PILL_BG
+$week_fg = $PILL_TEXT
+$wpct = Num $data.rate_limits.seven_day.used_percentage
+if ($null -ne $wpct) {
+    $wpct = [int][math]::Round($wpct)
+    if ($wpct -ge 75) {
+        $week_bg = $DANGER_BG; $week_fg = $DANGER_FG
+    } elseif ($wpct -ge 50) {
+        $week_bg = $WARN_BG; $week_fg = $WARN_FG
+    }
+    $week_str = "$Calendar ${wpct}%"
+    $wresets = Num $data.rate_limits.seven_day.resets_at
+    if ($null -ne $wresets) {
+        $wrem = [long]$wresets - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        if ($wrem -gt 0) {
+            $d = [math]::Floor($wrem / 86400)
+            $h = [math]::Floor(($wrem % 86400) / 3600)
+            if ($d -gt 0) {
+                $week_str += " $Dot ${d}d${h}h"
+            } else {
+                $m = [math]::Floor(($wrem % 3600) / 60)
+                $week_str += " $Dot ${h}h$('{0:d2}' -f [int]$m)"
+            }
+        }
+    }
+}
+
+# Prompt cache pill: time until the cached prefix goes cold. No pill when
+# the provider doesn't report caching. Orange under 20 min, red when cold.
+$cache_str = ''
+$cache_bg = $PILL_BG
+$cache_fg = $PILL_TEXT
+$pc = $data.prompt_cache
+if ($null -ne $pc -and $pc.caching_observed -eq $true) {
+    $crem = 0
+    $expires = Num $pc.expires_at
+    if ($pc.warm -eq $true -and $null -ne $expires) {
+        $crem = [long]$expires - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    }
+    if ($crem -le 0) {
+        $cache_bg = $DANGER_BG; $cache_fg = $DANGER_FG
+        $cache_str = "$Recycle cold"
+    } else {
+        if ($crem -lt 1200) { $cache_bg = $WARN_BG; $cache_fg = $WARN_FG }
+        if ($crem -ge 3600) {
+            $cache_t = "$([math]::Floor($crem / 3600))h$('{0:d2}' -f [int][math]::Floor(($crem % 3600) / 60))"
+        } elseif ($crem -ge 60) {
+            $cache_t = "$([math]::Floor($crem / 60))m"
+        } else {
+            $cache_t = '<1m'
+        }
+        $cache_str = "$Recycle $cache_t"
+    }
+}
+
 # Estimated API cost pill: what the session would cost at API rates
 # (informational on a subscription - never an actual charge). Cost is
 # converted to integer cents and formatted with integer arithmetic so
@@ -131,8 +190,11 @@ if ($null -ne $cost) {
     $cost_str = '${0}.{1:d2}' -f [long][math]::Floor($cents / 100), [int]($cents % 100)
 }
 
-# Layout: four uniform pills - model . context % . rate limits . est. cost
+# Layout: uniform pills - model . context % . 5h limit . weekly limit .
+# prompt cache . est. cost (optional pills drop out when data is absent)
 $out = "$(Pill $PILL_BG $PILL_TEXT $model)  $(Pill $ctx_bg $ctx_fg "${pct}%")"
 if ($rate_str) { $out += "  $(Pill $rate_bg $rate_fg $rate_str)" }
+if ($week_str) { $out += "  $(Pill $week_bg $week_fg $week_str)" }
+if ($cache_str) { $out += "  $(Pill $cache_bg $cache_fg $cache_str)" }
 if ($cost_str) { $out += "  $(Pill $PILL_BG $PILL_TEXT $cost_str)" }
 Write-Host $out
