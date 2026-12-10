@@ -80,14 +80,36 @@ jobs:
           hasnt "absent cost -> no \$ pill" '\$' "$o"
           hasnt "absent rate limits -> no hourglass" "$(printf '\342\217\263')" "$o"
 
-          echo "Happy path: full four-pill line"
+          echo "Weekly pill: 7-day usage + reset countdown"
+          wk=$(( $(date +%s) + 2*86400 + 3*3600 + 1800 ))
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"context_window":{"used_percentage":5},"rate_limits":{"seven_day":{"used_percentage":41.6,"resets_at":'"$wk"'}}}')
+          has "weekly % rounded 41.6 -> 42%" "42%" "$o"
+          has "weekly reset in days" "2d3h" "$o"
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"context_window":{"used_percentage":5},"rate_limits":{"five_hour":{"used_percentage":10}}}')
+          hasnt "absent seven_day -> no calendar" "$(printf '\360\237\223\205')" "$o"
+
+          echo "Cache pill: time until the prompt cache goes cold"
+          exp=$(( $(date +%s) + 3030 ))
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"context_window":{"used_percentage":5},"prompt_cache":{"caching_observed":true,"warm":true,"expires_at":'"$exp"'}}')
+          has "warm cache -> minutes left" "50m" "$o"
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"context_window":{"used_percentage":5},"prompt_cache":{"caching_observed":true,"warm":false,"expires_at":null}}')
+          has "warm:false -> cold" "cold" "$o"
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"context_window":{"used_percentage":5},"prompt_cache":{"caching_observed":false,"warm":false}}')
+          hasnt "caching_observed:false -> no cache pill" "cold" "$o"
+          hasnt "  ... and no recycle glyph" "$(printf '\342\231\273')" "$o"
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"context_window":{"used_percentage":5}}')
+          hasnt "absent prompt_cache -> no cache pill" "$(printf '\342\231\273')" "$o"
+
+          echo "Happy path: full six-pill line"
           future=$(( $(date +%s) + 8100 ))
-          o=$(run '{"model":{"display_name":"Opus 4.8"},"effort":{"level":"xhigh"},"context_window":{"used_percentage":42.7,"context_window_size":1000000},"rate_limits":{"five_hour":{"used_percentage":63,"resets_at":'"$future"'}},"cost":{"total_cost_usd":1.2345}}')
+          o=$(run '{"model":{"display_name":"Opus 4.8"},"effort":{"level":"xhigh"},"context_window":{"used_percentage":42.7,"context_window_size":1000000},"rate_limits":{"five_hour":{"used_percentage":63,"resets_at":'"$future"'},"seven_day":{"used_percentage":12,"resets_at":'"$(( $(date +%s) + 86400*4 + 1800 ))"'}},"prompt_cache":{"caching_observed":true,"warm":true,"expires_at":'"$(( $(date +%s) + 3030 ))"'},"cost":{"total_cost_usd":1.2345}}')
           has "model" "opus" "$o"
           has "effort appended" "xhigh" "$o"
           has "context rounded 42.7 -> 43%" "43%" "$o"
           has "rate-limit %" "63%" "$o"
           has "reset countdown (hours)" "2h" "$o"
+          has "weekly pill" "12%" "$o"
+          has "cache pill" "50m" "$o"
           has "cost pill 1.2345 -> \$1.23" '\$1\.23' "$o"
 
           echo
@@ -151,14 +173,35 @@ jobs:
           Hasnt 'absent cost -> no $ pill' '\$' $o
           Hasnt 'absent rate limits -> no hourglass' ([string][char]0x23F3) $o
 
-          "Happy path: full four-pill line"
+          "Weekly pill: 7-day usage + reset countdown"
+          $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          $o = Run @{ model=@{display_name='Opus 4.8'}; context_window=@{used_percentage=5}; rate_limits=@{seven_day=@{used_percentage=41.6; resets_at=($now + 2*86400 + 3*3600 + 1800)}} }
+          Has 'weekly % rounded 41.6 -> 42%' '42%' $o
+          Has 'weekly reset in days' '2d3h' $o
+          $o = Run @{ model=@{display_name='Opus 4.8'}; context_window=@{used_percentage=5}; rate_limits=@{five_hour=@{used_percentage=10}} }
+          if ($o.Contains([char]::ConvertFromUtf32(0x1F4C5))) { "  FAIL absent seven_day -> calendar shown"; $fail++ } else { "  ok   absent seven_day -> no calendar" }
+
+          "Cache pill: time until the prompt cache goes cold"
+          $o = Run @{ model=@{display_name='Opus 4.8'}; context_window=@{used_percentage=5}; prompt_cache=@{caching_observed=$true; warm=$true; expires_at=($now + 3030)} }
+          Has 'warm cache -> minutes left' '50m' $o
+          $o = Run @{ model=@{display_name='Opus 4.8'}; context_window=@{used_percentage=5}; prompt_cache=@{caching_observed=$true; warm=$false; expires_at=$null} }
+          Has 'warm:false -> cold' 'cold' $o
+          $o = Run @{ model=@{display_name='Opus 4.8'}; context_window=@{used_percentage=5}; prompt_cache=@{caching_observed=$false; warm=$false} }
+          Hasnt 'caching_observed:false -> no cache pill' 'cold' $o
+          Hasnt '  ... and no recycle glyph' ([string][char]0x267B) $o
+          $o = Run @{ model=@{display_name='Opus 4.8'}; context_window=@{used_percentage=5} }
+          Hasnt 'absent prompt_cache -> no cache pill' ([string][char]0x267B) $o
+
+          "Happy path: full six-pill line"
           $future = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 8100
-          $o = Run @{ model=@{display_name='Opus 4.8'}; effort=@{level='xhigh'}; context_window=@{used_percentage=42.7; context_window_size=1000000}; rate_limits=@{five_hour=@{used_percentage=63; resets_at=$future}}; cost=@{total_cost_usd=1.2345} }
+          $o = Run @{ model=@{display_name='Opus 4.8'}; effort=@{level='xhigh'}; context_window=@{used_percentage=42.7; context_window_size=1000000}; rate_limits=@{five_hour=@{used_percentage=63; resets_at=$future}; seven_day=@{used_percentage=12; resets_at=($future + 86400*4)}}; prompt_cache=@{caching_observed=$true; warm=$true; expires_at=($future - 8100 + 3030)}; cost=@{total_cost_usd=1.2345} }
           Has "model" 'opus' $o
           Has "effort appended" 'xhigh' $o
           Has "context rounded 42.7 -> 43%" '43%' $o
           Has "rate-limit %" '63%' $o
           Has "reset countdown (hours)" '2h' $o
+          Has "weekly pill" '12%' $o
+          Has "cache pill" '50m' $o
           Has 'cost pill 1.2345 -> $1.23' '\$1\.23' $o
 
           ""
